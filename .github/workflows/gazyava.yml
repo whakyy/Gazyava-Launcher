@@ -1,0 +1,80 @@
+name: Gazyava Launcher
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AngelAuraMC/Amethyst-Android
+          ref: v3_openjdk
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Rebrand
+        run: |
+          cat > /tmp/brand.py <<'EOF'
+          import re, pathlib
+          app = pathlib.Path('app_pojavlauncher')
+          main = app / 'src/main'
+          NAME = 'Gazyava Launcher'
+          count = 0
+
+          def edit(p, pattern, repl, flags=0):
+              old = p.read_text(encoding='utf-8')
+              new, n = re.subn(pattern, repl, old, flags=flags)
+              if new != old:
+                  p.write_text(new, encoding='utf-8')
+              return n
+
+          # name
+          for p in main.glob('res/values*/*.xml'):
+              count += edit(p, r'(<string name="app_(?:short_)?name"[^>]*>)[^<]*(</string>)', rf'\g<1>{NAME}\g<2>')
+          g = app / 'build.gradle'
+          count += edit(g, r'''(resValue\s*\(?\s*['"]string['"]\s*,\s*['"]app_(?:short_)?name['"]\s*,\s*)(['"])[^'"\n]*\2''', rf'\g<1>\g<2>{NAME}\g<2>')
+          if not count:
+              raise SystemExit('App name not found')
+
+          # colors -> grayscale
+          def gray(m):
+              h = m.group(1)
+              if len(h) in (3, 4):
+                  h = ''.join(c * 2 for c in h)
+              a, rgb = h[:-6], h[-6:]
+              r, gr, b = (int(rgb[i:i+2], 16) for i in (0, 2, 4))
+              y = round(0.299*r + 0.587*gr + 0.114*b)
+              return f'>#{a}{y:02X}{y:02X}{y:02X}<'
+          for p in main.glob('res/values*/*.xml'):
+              edit(p, r'>\s*#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\s*<', gray)
+
+          # icon: letter G
+          d = main / 'res/drawable'
+          d.mkdir(exist_ok=True)
+          (d / 'ic_gazyava.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#111111" android:pathData="M0,0H108V108H0Z"/>
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="9" android:pathData="M70,40A21,21 0 1,0 75,55H56"/>
+              <path android:strokeColor="#888888" android:strokeWidth="3" android:pathData="M38,86H70"/>
+          </vector>
+          ''')
+          if not edit(main / 'AndroidManifest.xml', r'android:(icon|roundIcon)="[^"]*"', r'android:\1="@drawable/ic_gazyava"'):
+              raise SystemExit('Icon not found')
+          EOF
+          python3 /tmp/brand.py
+      - name: Build
+        run: |
+          chmod +x gradlew scripts/languagelist_updater.sh
+          bash scripts/languagelist_updater.sh
+          ./gradlew :app_pojavlauncher:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gazyava-Launcher
+          path: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
