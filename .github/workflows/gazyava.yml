@@ -16,6 +16,9 @@ jobs:
           repository: AngelAuraMC/Amethyst-Android
           ref: v3_openjdk
           submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          path: gz-own
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -80,6 +83,7 @@ jobs:
               raise SystemExit('Icon not found')
           EOF
           python3 /tmp/brand.py
+          cp -r gz-own/overlay/res/. app_pojavlauncher/src/main/res/
       - name: Get JRE 8
         uses: dawidd6/action-download-artifact@v9
         with:
