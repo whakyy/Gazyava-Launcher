@@ -6,9 +6,21 @@ jobs:
   i:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '25'}
       - run: |
           U=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="26.3").url')
           curl -sfo c.jar "$(curl -sf $U | jq -r .downloads.client.url)"
-          javap -c -p -cp c.jar com.mojang.renderpearl.backend.opengl.GlBackend | awk '/ loadLibrary\(.*;$/{f=1} f{print} f&&/^$/{exit}'
+          git clone -q --depth 1 https://github.com/AngelAuraMC/MioLibPatcher m
+          curl -sfLo ja.jar https://repo1.maven.org/maven2/org/javassist/javassist/3.30.2-GA/javassist-3.30.2-GA.jar
+          S=m/src/main/java/com/mio/libpatcher
+          cat > T.java <<'J'
+          public class T { public static void main(String[] a) throws Throwable {
+            var p = javassist.ClassPool.getDefault(); p.insertClassPath("c.jar");
+            var c = p.get("com.mojang.renderpearl.backend.opengl.GlBackend");
+            new com.mio.libpatcher.transformer.RenderPearlTransformer().transform(c); c.writeFile("out"); }}
+          J
+          javac -d cls -cp ja.jar $S/util/LogUtil.java $S/transformer/BaseTransformer.java overlay/patcher/RenderPearlTransformer.java T.java
+          java -cp cls:ja.jar T
+          javap -c -p out/com/mojang/renderpearl/backend/opengl/GlBackend.class | grep -B3 -A5 ': lcmp'
