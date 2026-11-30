@@ -84,6 +84,10 @@ jobs:
           EOF
           python3 /tmp/brand.py
           cp -r gz-own/overlay/res/. app_pojavlauncher/src/main/res/
+          D=MioLibPatcher/src/main/java/com/mio/libpatcher
+          cp gz-own/overlay/patcher/RenderPearlTransformer.java $D/transformer/
+          sed -i 's/transformers.add(new LibraryTransformer());/&\n        transformers.add(new RenderPearlTransformer());/' $D/MainAgent.java
+          grep -q RenderPearlTransformer $D/MainAgent.java
       - name: Get JRE 8
         uses: dawidd6/action-download-artifact@v9
         with:
