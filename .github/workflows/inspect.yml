@@ -1,0 +1,14 @@
+name: inspect
+on:
+  push:
+    branches: [inspect]
+jobs:
+  i:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '25'}
+      - run: |
+          U=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="26.3").url')
+          curl -sfo c.jar "$(curl -sf $U | jq -r .downloads.client.url)"
+          javap -c -p -cp c.jar com.mojang.renderpearl.backend.opengl.GlBackend | awk '/ loadLibrary\(.*;$/{f=1} f{print} f&&/^$/{exit}'
