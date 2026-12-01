@@ -19,7 +19,7 @@ import net.kdt.pojavlaunch.R;
 final class GzFx {
     static void menu(View root) {
         root.setBackground(new GzBackground());
-        int[] tiles = {R.id.gz_mods_button, R.id.gz_settings_button, R.id.custom_control_button,
+        int[] tiles = {R.id.gz_mods_button, R.id.gz_version_button, R.id.gz_settings_button, R.id.custom_control_button,
                 R.id.install_jar_button, R.id.open_files_button, R.id.share_logs_button};
         for (int i = 0; i < tiles.length; i++) {
             View tile = root.findViewById(tiles[i]);
