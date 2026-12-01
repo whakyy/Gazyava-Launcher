@@ -13,3 +13,10 @@ code += ('        view.findViewById(R.id.gz_version_button).setOnClickListener(v
          '        });\n')
 code += '        GzFx.menu(view);\n'
 p.write_text(s.replace(anchor, code + anchor), encoding='utf-8')
+
+# Sodium разрешён: не показываем окно с удалением (флаг запуска для Sodium лаунчер добавляет сам)
+s = p.read_text(encoding='utf-8')
+check = 'if (Tools.hasMods("sodium") && !(LauncherPreferences.DEFAULT_PREF.getBoolean("sodium_override", false))) {'
+if check not in s:
+    raise SystemExit('Sodium check not found')
+p.write_text(s.replace(check, 'if (false) {'), encoding='utf-8')
