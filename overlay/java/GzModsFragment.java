@@ -44,7 +44,7 @@ import java.net.URLEncoder;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Search and install Modrinth mods into the selected profile. */
+/** Search and install Modrinth mods, resource packs and shaders into the selected profile. */
 public class GzModsFragment extends Fragment {
     public static final String TAG = "GzModsFragment";
     private static final String API = "https://api.modrinth.com/v2/";
@@ -52,7 +52,8 @@ public class GzModsFragment extends Fragment {
     private LinearLayout mResults;
     private TextView mStatus;
     private String mGameVersion, mLoader;
-    private File mModsDir;
+    private File mGameDir;
+    private String mType = "mod";
     private int mSearchId;
     private String mSort = "downloads";
     private final ExecutorService mIcons = Executors.newFixedThreadPool(3);
@@ -71,19 +72,21 @@ public class GzModsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         Context c = requireContext();
         LinearLayout root = GzUi.column(c);
-        root.setBackgroundResource(R.drawable.gz_bg);
+        root.setBackground(new GzBackground());
         int pad = GzUi.dp(c, 12);
         root.setPadding(pad, pad, pad, pad);
 
-        root.addView(GzUi.text(c, "Моды", 28, 0xFFFFFFFF));
+        root.addView(GzUi.text(c, "Магазин Modrinth", 26, 0xFFFFFFFF));
         Button back = GzUi.button(c, "← Назад");
         back.setOnClickListener(v -> requireActivity().getSupportFragmentManager().popBackStack());
         root.addView(back);
+        LinearLayout tabs = new LinearLayout(c);
+        root.addView(tabs);
         mStatus = GzUi.text(c, "", 14, 0xFFAAAAAA);
         root.addView(mStatus);
 
         EditText query = new EditText(c);
-        query.setHint("Название мода");
+        query.setHint("Поиск по названию");
         query.setSingleLine(true);
         query.setTextColor(0xFFFFFFFF);
         query.setHintTextColor(0xFF777777);
@@ -109,7 +112,7 @@ public class GzModsFragment extends Fragment {
             chip.setLayoutParams(p);
             GzUi.style(chip, i == 0);
             chip.setOnClickListener(v -> {
-                if (mLoader == null) return;
+                if (!ready()) return;
                 mSort = sortIds[selected];
                 for (int j = 0; j < chipButtons.length; j++) GzUi.style(chipButtons[j], j == selected);
                 query.setText("");
@@ -125,46 +128,82 @@ public class GzModsFragment extends Fragment {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         readProfile();
-        if (mLoader == null) {
-            mStatus.setText("В выбранном профиле нет загрузчика модов. Сначала установи Fabric (создай новый профиль) и выбери его.");
-            search.setEnabled(false);
-        } else {
-            mStatus.setText("Моды для " + mGameVersion + " (" + mLoader + ")");
-            search.setOnClickListener(v -> search(query.getText().toString()));
-            query.setOnEditorActionListener((v, action, event) -> {
-                if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+        String[] tabNames = {"🧩 Моды", "🎨 Ресурспаки", "✨ Шейдеры"};
+        String[] tabTypes = {"mod", "resourcepack", "shader"};
+        Button[] tabButtons = new Button[tabTypes.length];
+        Runnable refresh = () -> {
+            for (int j = 0; j < tabButtons.length; j++) GzUi.style(tabButtons[j], tabTypes[j].equals(mType));
+            search.setEnabled(ready());
+            if (ready()) {
+                String hint = "Для версии " + mGameVersion + ("mod".equals(mType) ? " (" + mLoader + ")" : "");
+                if ("shader".equals(mType)) hint += "\nШейдерам нужен мод Iris (вкладка «Моды»). На телефоне часть шейдеров не работает";
+                if ("resourcepack".equals(mType)) hint += "\nПосле установки включи пак в игре: Настройки → Пакеты ресурсов";
+                mStatus.setText(hint);
                 search(query.getText().toString());
-                return true;
+            } else {
+                mSearchId++;
+                mResults.removeAllViews();
+                mStatus.setText(mGameVersion == null
+                        ? "Не получается определить версию. Выбери профиль с конкретной версией игры."
+                        : "Для модов и шейдеров нужен профиль с Fabric. Создай его и выбери.");
+            }
+        };
+        for (int i = 0; i < tabTypes.length; i++) {
+            int selected = i;
+            Button tab = GzUi.button(c, tabNames[i]);
+            tab.setTextSize(12);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMargins(GzUi.dp(c, 2), GzUi.dp(c, 6), GzUi.dp(c, 2), 0);
+            tab.setLayoutParams(p);
+            tab.setOnClickListener(v -> {
+                mType = tabTypes[selected];
+                query.setText("");
+                refresh.run();
             });
-            search("");
+            tabButtons[i] = tab;
+            tabs.addView(tab);
         }
+        search.setOnClickListener(v -> { if (ready()) search(query.getText().toString()); });
+        query.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH || !ready()) return false;
+            search(query.getText().toString());
+            return true;
+        });
+        refresh.run();
         return root;
+    }
+
+    private boolean ready() {
+        return mGameVersion != null && ("resourcepack".equals(mType) || mLoader != null);
     }
 
     private void readProfile() {
         LauncherProfiles.load();
         MinecraftProfile profile = LauncherProfiles.getCurrentProfile();
-        mModsDir = new File(Tools.getGameDirPath(profile), "mods");
+        mGameDir = Tools.getGameDirPath(profile);
         mLoader = null;
+        mGameVersion = null;
         String id = profile.lastVersionId;
         if (id == null) return;
         String lower = id.toLowerCase(java.util.Locale.ROOT);
         for (String loader : new String[]{"fabric", "quilt", "neoforge", "forge"}) {
             if (lower.contains(loader)) { mLoader = loader; break; }
         }
-        if (mLoader == null) return;
         try {
             JsonObject json = JsonParser.parseString(Tools.read(
                     new File(Tools.DIR_HOME_VERSION, id + "/" + id + ".json").getAbsolutePath())).getAsJsonObject();
-            mGameVersion = json.get("inheritsFrom").getAsString();
+            if (json.has("inheritsFrom")) mGameVersion = json.get("inheritsFrom").getAsString();
         } catch (Exception e) {
-            // Fabric and Quilt ids end with the game version
-            if (lower.startsWith("fabric-loader-") || lower.startsWith("quilt-loader-")) {
-                String[] parts = id.split("-", 4);
-                if (parts.length == 4) mGameVersion = parts[3];
-            }
+            Log.w(TAG, "No version file for " + id, e);
         }
-        if (mGameVersion == null) mLoader = null;
+        if (mGameVersion != null) return;
+        if (lower.startsWith("fabric-loader-") || lower.startsWith("quilt-loader-")) {
+            // Fabric and Quilt ids end with the game version
+            String[] parts = id.split("-", 4);
+            if (parts.length == 4) mGameVersion = parts[3];
+        } else if (mLoader == null && id.matches("\\d+\\.\\d+(\\.\\d+)?")) {
+            mGameVersion = id;
+        }
     }
 
     private static String enc(String s) throws IOException { return URLEncoder.encode(s, "UTF-8"); }
@@ -180,18 +219,24 @@ public class GzModsFragment extends Fragment {
 
     private void search(String text) {
         int searchId = ++mSearchId;
+        String type = mType;
         mResults.removeAllViews();
         mResults.addView(GzUi.text(requireContext(), "Загрузка…", 14, 0xFFAAAAAA));
         PojavApplication.sExecutorService.execute(() -> {
             try {
-                String loaders = "quilt".equals(mLoader)
-                        ? "[\"categories:quilt\",\"categories:fabric\"]" : "[\"categories:" + mLoader + "\"]";
-                String facets = "[[\"project_type:mod\"],[\"versions:" + mGameVersion + "\"]," + loaders
-                        + ",[\"client_side:required\",\"client_side:optional\"]]";
+                String facets = "[[\"project_type:" + type + "\"],[\"versions:" + mGameVersion + "\"]";
+                if ("mod".equals(type)) {
+                    facets += "quilt".equals(mLoader)
+                            ? ",[\"categories:quilt\",\"categories:fabric\"]" : ",[\"categories:" + mLoader + "\"]";
+                    facets += ",[\"client_side:required\",\"client_side:optional\"]";
+                } else if ("shader".equals(type)) {
+                    facets += ",[\"categories:iris\"]";
+                }
+                facets += "]";
                 String index = text.trim().isEmpty() ? mSort : "relevance";
                 JsonArray hits = JsonParser.parseString(DownloadUtils.downloadString(API + "search?limit=30&index=" + index
                         + "&query=" + enc(text.trim()) + "&facets=" + enc(facets))).getAsJsonObject().getAsJsonArray("hits");
-                ui(() -> { if (searchId == mSearchId) show(hits); });
+                ui(() -> { if (searchId == mSearchId) show(hits, type); });
             } catch (Exception e) {
                 ui(() -> {
                     if (searchId != mSearchId) return;
@@ -202,7 +247,7 @@ public class GzModsFragment extends Fragment {
         });
     }
 
-    private void show(JsonArray hits) {
+    private void show(JsonArray hits, String type) {
         Context c = requireContext();
         mResults.removeAllViews();
         if (hits.size() == 0) mResults.addView(GzUi.text(c, "Ничего не найдено", 14, 0xFFFFFFFF));
@@ -234,9 +279,10 @@ public class GzModsFragment extends Fragment {
             card.addView(description);
             Button install = GzUi.button(c, "Установить");
             GzUi.style(install, true);
-            install.setOnClickListener(v -> install(install, projectId, title));
+            install.setOnClickListener(v -> install(install, projectId, title, type));
             card.addView(install);
             mResults.addView(card);
+            GzFx.appear(card, Math.min(mResults.getChildCount(), 6) * 60);
         }
     }
 
@@ -279,17 +325,17 @@ public class GzModsFragment extends Fragment {
         });
     }
 
-    private void install(Button button, String projectId, String title) {
+    private void install(Button button, String projectId, String title, String type) {
         button.setEnabled(false);
         button.setText("Скачивается…");
         PojavApplication.sExecutorService.execute(() -> {
             try {
                 synchronized (GzModsFragment.class) {
-                    download(projectId, null, new HashSet<>());
+                    download(projectId, null, type, new HashSet<>());
                 }
                 ui(() -> {
                     button.setText("Установлен ✓");
-                    mStatus.setText(title + " установлен вместе с нужными библиотеками");
+                    mStatus.setText(title + ": установлено" + ("mod".equals(type) ? " вместе с нужными библиотеками" : ""));
                 });
             } catch (Exception e) {
                 ui(() -> {
@@ -301,8 +347,12 @@ public class GzModsFragment extends Fragment {
         });
     }
 
-    /** Installs the newest matching file and its required dependencies. */
-    private void download(String projectId, String versionId, Set<String> done) throws IOException {
+    /** Installs the newest matching file; mods also get their required dependencies. */
+    private void download(String projectId, String versionId, String type, Set<String> done) throws IOException {
+        String loaders = "mod".equals(type) ? loadersJson()
+                : "shader".equals(type) ? "[\"iris\"]" : "[\"minecraft\"]";
+        File folder = new File(mGameDir, "mod".equals(type) ? "mods"
+                : "shader".equals(type) ? "shaderpacks" : "resourcepacks");
         JsonObject version;
         if (projectId == null) {
             version = JsonParser.parseString(DownloadUtils.downloadString(API + "version/" + enc(versionId))).getAsJsonObject();
@@ -311,18 +361,19 @@ public class GzModsFragment extends Fragment {
         } else {
             if (!done.add(projectId)) return;
             JsonArray versions = JsonParser.parseString(DownloadUtils.downloadString(API + "project/" + enc(projectId)
-                    + "/version?loaders=" + enc(loadersJson())
+                    + "/version?loaders=" + enc(loaders)
                     + "&game_versions=" + enc("[\"" + mGameVersion + "\"]"))).getAsJsonArray();
             if (versions.size() == 0) throw new IOException("нет файла под " + mGameVersion);
             version = versions.get(0).getAsJsonObject();
         }
 
-        for (JsonElement element : version.getAsJsonArray("dependencies")) {
+        JsonArray dependencies = "mod".equals(type) ? version.getAsJsonArray("dependencies") : new JsonArray();
+        for (JsonElement element : dependencies) {
             JsonObject dep = element.getAsJsonObject();
             if (!"required".equals(dep.get("dependency_type").getAsString())) continue;
             // Resolve by project so the file always matches this game version
-            if (!dep.get("project_id").isJsonNull()) download(dep.get("project_id").getAsString(), null, done);
-            else if (!dep.get("version_id").isJsonNull()) download(null, dep.get("version_id").getAsString(), done);
+            if (!dep.get("project_id").isJsonNull()) download(dep.get("project_id").getAsString(), null, type, done);
+            else if (!dep.get("version_id").isJsonNull()) download(null, dep.get("version_id").getAsString(), type, done);
         }
 
         JsonArray files = version.getAsJsonArray("files");
@@ -331,10 +382,10 @@ public class GzModsFragment extends Fragment {
             if (element.getAsJsonObject().get("primary").getAsBoolean()) file = element.getAsJsonObject();
         }
         String name = new File(file.get("filename").getAsString()).getName();
-        File target = new File(mModsDir, name);
+        File target = new File(folder, name);
         if (target.exists()) return;
-        if (!mModsDir.isDirectory() && !mModsDir.mkdirs()) throw new IOException("не создать папку mods");
-        File part = new File(mModsDir, name + ".part");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("не создать папку");
+        File part = new File(folder, name + ".part");
         try {
             DownloadUtils.downloadFile(file.get("url").getAsString(), part);
             if (!part.renameTo(target)) throw new IOException("не сохранить " + name);

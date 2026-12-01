@@ -7,4 +7,5 @@ if anchor not in s:
 code = ''
 for button, cls in (('gz_mods_button', 'GzModsFragment'), ('gz_settings_button', 'GzSettingsFragment')):
     code += f'        view.findViewById(R.id.{button}).setOnClickListener(v -> Tools.swapFragment(requireActivity(), {cls}.class, {cls}.TAG, null));\n'
+code += '        GzFx.menu(view);\n'
 p.write_text(s.replace(anchor, code + anchor), encoding='utf-8')
