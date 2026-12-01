@@ -87,6 +87,12 @@ public class GzSettingsFragment extends Fragment {
         mRenderer.setOnClickListener(v -> chooseRenderer());
         rendererCard.addView(mRenderer);
         showRenderer();
+
+        LinearLayout moreCard = card(root, "⚙️ Всё остальное", "Управление, Java и другие подробные настройки");
+        Button more = GzUi.button(c, "Открыть все настройки");
+        more.setOnClickListener(v -> Tools.swapFragment(requireActivity(),
+                net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceFragment.class, "GzAllSettings", null));
+        moreCard.addView(more);
         return scroll;
     }
 
