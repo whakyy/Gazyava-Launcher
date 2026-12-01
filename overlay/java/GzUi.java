@@ -11,6 +11,31 @@ import android.widget.TextView;
 final class GzUi {
     static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
+    static GradientDrawable round(Context c, int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(c, radius));
+        d.setStroke(dp(c, 1), 0x26FFFFFF);
+        return d;
+    }
+
+    static LinearLayout card(Context c) {
+        LinearLayout l = column(c);
+        l.setBackground(round(c, 0x14FFFFFF, 18));
+        int pad = dp(c, 14);
+        l.setPadding(pad, pad, pad, pad);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(c, 10);
+        l.setLayoutParams(p);
+        return l;
+    }
+
+    /** White for the main action, dark otherwise. */
+    static void style(Button b, boolean primary) {
+        b.setTextColor(primary ? 0xFF0A0A0A : 0xFFFFFFFF);
+        b.setBackground(round(b.getContext(), primary ? 0xFFF2F2F2 : 0xFF2A2A2E, 14));
+    }
+
     static LinearLayout column(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -30,12 +55,9 @@ final class GzUi {
         Button b = new Button(c);
         b.setText(s);
         b.setAllCaps(false);
-        b.setTextColor(0xFFFFFFFF);
         b.setGravity(Gravity.CENTER);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF2A2A2A);
-        bg.setCornerRadius(dp(c, 8));
-        b.setBackground(bg);
+        b.setStateListAnimator(null);
+        style(b, false);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = dp(c, 6);
         b.setLayoutParams(p);

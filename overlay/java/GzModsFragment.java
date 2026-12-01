@@ -2,6 +2,18 @@ package net.kdt.pojavlaunch.fragments;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
+import android.text.TextUtils;
+import android.util.Log;
+import android.util.LruCache;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ImageView;
+import net.kdt.pojavlaunch.R;
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,17 +54,29 @@ public class GzModsFragment extends Fragment {
     private String mGameVersion, mLoader;
     private File mModsDir;
     private int mSearchId;
+    private String mSort = "downloads";
+    private final ExecutorService mIcons = Executors.newFixedThreadPool(3);
+    private final LruCache<String, Bitmap> mIconCache = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+    };
+
+    @Override
+    public void onDestroy() {
+        mIcons.shutdownNow();
+        super.onDestroy();
+    }
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         Context c = requireContext();
         LinearLayout root = GzUi.column(c);
-        root.setBackgroundColor(0xFF111111);
+        root.setBackgroundResource(R.drawable.gz_bg);
         int pad = GzUi.dp(c, 12);
         root.setPadding(pad, pad, pad, pad);
 
-        Button back = GzUi.button(c, "Назад");
+        root.addView(GzUi.text(c, "Моды", 28, 0xFFFFFFFF));
+        Button back = GzUi.button(c, "← Назад");
         back.setOnClickListener(v -> requireActivity().getSupportFragmentManager().popBackStack());
         root.addView(back);
         mStatus = GzUi.text(c, "", 14, 0xFFAAAAAA);
@@ -63,9 +87,37 @@ public class GzModsFragment extends Fragment {
         query.setSingleLine(true);
         query.setTextColor(0xFFFFFFFF);
         query.setHintTextColor(0xFF777777);
+        query.setBackground(GzUi.round(c, 0x1FFFFFFF, 16));
+        query.setPadding(GzUi.dp(c, 14), GzUi.dp(c, 12), GzUi.dp(c, 14), GzUi.dp(c, 12));
+        query.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         root.addView(query);
         Button search = GzUi.button(c, "Найти");
+        GzUi.style(search, true);
         root.addView(search);
+
+        LinearLayout chips = new LinearLayout(c);
+        root.addView(chips);
+        String[] sortNames = {"Популярные", "Новые", "Обновлённые"};
+        String[] sortIds = {"downloads", "newest", "updated"};
+        Button[] chipButtons = new Button[sortIds.length];
+        for (int i = 0; i < sortIds.length; i++) {
+            int selected = i;
+            Button chip = GzUi.button(c, sortNames[i]);
+            chip.setTextSize(12);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMargins(GzUi.dp(c, 2), GzUi.dp(c, 6), GzUi.dp(c, 2), 0);
+            chip.setLayoutParams(p);
+            GzUi.style(chip, i == 0);
+            chip.setOnClickListener(v -> {
+                if (mLoader == null) return;
+                mSort = sortIds[selected];
+                for (int j = 0; j < chipButtons.length; j++) GzUi.style(chipButtons[j], j == selected);
+                query.setText("");
+                search("");
+            });
+            chipButtons[i] = chip;
+            chips.addView(chip);
+        }
 
         ScrollView scroll = new ScrollView(c);
         mResults = GzUi.column(c);
@@ -79,6 +131,11 @@ public class GzModsFragment extends Fragment {
         } else {
             mStatus.setText("Моды для " + mGameVersion + " (" + mLoader + ")");
             search.setOnClickListener(v -> search(query.getText().toString()));
+            query.setOnEditorActionListener((v, action, event) -> {
+                if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+                search(query.getText().toString());
+                return true;
+            });
             search("");
         }
         return root;
@@ -131,7 +188,7 @@ public class GzModsFragment extends Fragment {
                         ? "[\"categories:quilt\",\"categories:fabric\"]" : "[\"categories:" + mLoader + "\"]";
                 String facets = "[[\"project_type:mod\"],[\"versions:" + mGameVersion + "\"]," + loaders
                         + ",[\"client_side:required\",\"client_side:optional\"]]";
-                String index = text.trim().isEmpty() ? "downloads" : "relevance";
+                String index = text.trim().isEmpty() ? mSort : "relevance";
                 JsonArray hits = JsonParser.parseString(DownloadUtils.downloadString(API + "search?limit=30&index=" + index
                         + "&query=" + enc(text.trim()) + "&facets=" + enc(facets))).getAsJsonObject().getAsJsonArray("hits");
                 ui(() -> { if (searchId == mSearchId) show(hits); });
@@ -153,12 +210,73 @@ public class GzModsFragment extends Fragment {
             JsonObject hit = element.getAsJsonObject();
             String projectId = hit.get("project_id").getAsString();
             String title = hit.get("title").getAsString();
-            mResults.addView(GzUi.text(c, title, 17, 0xFFFFFFFF));
-            mResults.addView(GzUi.text(c, hit.get("description").getAsString(), 12, 0xFF999999));
+            LinearLayout card = GzUi.card(c);
+            LinearLayout top = new LinearLayout(c);
+            ImageView icon = new ImageView(c);
+            icon.setBackground(GzUi.round(c, 0xFF2A2A2E, 14));
+            icon.setClipToOutline(true);
+            icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            top.addView(icon, new LinearLayout.LayoutParams(GzUi.dp(c, 64), GzUi.dp(c, 64)));
+            loadIcon(icon, string(hit, "icon_url"));
+
+            LinearLayout info = GzUi.column(c);
+            info.setPadding(GzUi.dp(c, 12), 0, 0, 0);
+            TextView name = GzUi.text(c, title, 17, 0xFFFFFFFF);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            info.addView(name);
+            info.addView(GzUi.text(c, "↓ " + count(hit.get("downloads").getAsLong()) + "  •  " + string(hit, "author"), 12, 0xFFBBBBC2));
+            top.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(top);
+
+            TextView description = GzUi.text(c, string(hit, "description"), 13, 0xFF999999);
+            description.setMaxLines(3);
+            description.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(description);
             Button install = GzUi.button(c, "Установить");
+            GzUi.style(install, true);
             install.setOnClickListener(v -> install(install, projectId, title));
-            mResults.addView(install);
+            card.addView(install);
+            mResults.addView(card);
         }
+    }
+
+    private static String string(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        return value == null || value.isJsonNull() ? "" : value.getAsString();
+    }
+
+    private static String count(long n) {
+        if (n >= 1_000_000) return (n / 1_000_000) + " млн";
+        if (n >= 1_000) return (n / 1_000) + " тыс.";
+        return String.valueOf(n);
+    }
+
+    private void loadIcon(ImageView view, String url) {
+        if (url.isEmpty()) return;
+        Bitmap cached = mIconCache.get(url);
+        if (cached != null) {
+            view.setImageBitmap(cached);
+            return;
+        }
+        mIcons.execute(() -> {
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                DownloadUtils.download(url, out);
+                byte[] data = out.toByteArray();
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 256) options.inSampleSize *= 2;
+                options.inJustDecodeBounds = false;
+                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                if (bitmap == null) return;
+                mIconCache.put(url, bitmap);
+                ui(() -> view.setImageBitmap(bitmap));
+            } catch (Exception e) {
+                Log.w(TAG, "Icon not loaded: " + url, e);
+            }
+        });
     }
 
     private void install(Button button, String projectId, String title) {

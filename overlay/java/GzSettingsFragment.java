@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
+import net.kdt.pojavlaunch.R;
 import net.kdt.pojavlaunch.Tools;
 import net.kdt.pojavlaunch.prefs.LauncherPreferences;
 import net.kdt.pojavlaunch.value.launcherprofiles.LauncherProfiles;
@@ -32,26 +33,32 @@ public class GzSettingsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         Context c = requireContext();
         ScrollView scroll = new ScrollView(c);
-        scroll.setBackgroundColor(0xFF111111);
+        scroll.setBackgroundResource(R.drawable.gz_bg);
         LinearLayout root = GzUi.column(c);
         int pad = GzUi.dp(c, 16);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
-        root.addView(GzUi.text(c, "Настройки игры", 22, 0xFFFFFFFF));
+        root.addView(GzUi.text(c, "Настройки игры", 26, 0xFFFFFFFF));
 
         int total = Tools.getTotalDeviceMemory(c);
         int maxRam = Math.max(1024, total * 3 / 4);
-        slider(root, "Память для игры", " МБ", 512, maxRam, 128, LauncherPreferences.PREF_RAM_ALLOCATION,
+        LinearLayout ramCard = GzUi.card(c);
+        root.addView(ramCard);
+        slider(ramCard, "Память для игры", " МБ", 512, maxRam, 128, LauncherPreferences.PREF_RAM_ALLOCATION,
                 v -> save("allocation", v));
-        root.addView(GzUi.text(c, "В телефоне всего " + total + " МБ", 12, 0xFF888888));
-        slider(root, "Разрешение (меньше = больше FPS)", "%", 25, 100, 5,
+        ramCard.addView(GzUi.text(c, "В телефоне всего " + total + " МБ", 12, 0xFF888888));
+        LinearLayout screenCard = GzUi.card(c);
+        root.addView(screenCard);
+        slider(screenCard, "Разрешение (меньше = больше FPS)", "%", 25, 100, 5,
                 Math.round(LauncherPreferences.PREF_SCALE_FACTOR * 100), v -> save("resolutionRatio", v));
 
-        root.addView(GzUi.text(c, "Рендер для выбранного профиля", 16, 0xFFFFFFFF));
+        LinearLayout rendererCard = GzUi.card(c);
+        root.addView(rendererCard);
+        rendererCard.addView(GzUi.text(c, "Рендер для выбранного профиля", 16, 0xFFFFFFFF));
         Button renderer = GzUi.button(c, rendererName(c));
         renderer.setOnClickListener(v -> chooseRenderer(renderer));
-        root.addView(renderer);
-        root.addView(GzUi.text(c, "Если игра вылетает, попробуй LTW или Zink", 12, 0xFF888888));
+        rendererCard.addView(renderer);
+        rendererCard.addView(GzUi.text(c, "Если игра вылетает, попробуй LTW или Zink", 12, 0xFF888888));
 
         Button back = GzUi.button(c, "Назад");
         back.setOnClickListener(v -> requireActivity().getSupportFragmentManager().popBackStack());
