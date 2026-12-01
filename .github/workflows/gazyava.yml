@@ -84,6 +84,8 @@ jobs:
           EOF
           python3 /tmp/brand.py
           cp -r gz-own/overlay/res/. app_pojavlauncher/src/main/res/
+          cp gz-own/overlay/java/*.java app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/
+          python3 gz-own/overlay/menu.py
           D=MioLibPatcher/src/main/java/com/mio/libpatcher
           cp gz-own/overlay/patcher/RenderPearlTransformer.java $D/transformer/
           sed -i 's/transformers.add(new LibraryTransformer());/&\n        transformers.add(new RenderPearlTransformer());/' $D/MainAgent.java
